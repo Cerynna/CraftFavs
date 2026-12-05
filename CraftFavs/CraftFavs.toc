@@ -1,0 +1,21 @@
+## Interface: 16001
+## Title: |cff5865f2Craft|r|cffffd100Favs|r
+## Notes: Your favorite recipes, with their reagents, as a Discord message.
+## Notes-frFR: Tes recettes favorites et leurs composants, en message Discord.
+## Notes-deDE: Deine Lieblingsrezepte mit Reagenzien als Discord-Nachricht.
+## Notes-esES: Tus recetas favoritas y sus componentes, como mensaje de Discord.
+## Notes-esMX: Tus recetas favoritas y sus componentes, como mensaje de Discord.
+## Notes-ptBR: Suas receitas favoritas e os reagentes, em mensagem do Discord.
+## Notes-itIT: Le tue ricette preferite e i reagenti, come messaggio Discord.
+## Notes-ruRU: Избранные рецепты с реагентами в виде сообщения для Discord.
+## Notes-zhCN: 将收藏的配方及其材料生成 Discord 消息。
+## Notes-zhTW: 將收藏的配方及其材料產生 Discord 訊息。
+## Notes-koKR: 즐겨찾기 제조법과 재료를 디스코드 메시지로 만듭니다.
+## IconTexture: Interface\Icons\INV_Misc_Note_01
+## Author: ceryn
+## Version: 0.1.0
+## SavedVariables: CraftFavsDB
+
+Locales.lua
+Core.lua
+UI.lua
