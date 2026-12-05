@@ -1,14 +1,11 @@
 {
-  "name": "tools",
+  "name": "craftfavs-tools",
   "version": "1.0.0",
-  "main": "index.js",
+  "private": true,
+  "description": "Banc d essai hors jeu de CraftFavs (fengari)",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node run.js"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "description": "",
   "dependencies": {
     "fengari": "^0.1.4",
     "luaparse": "^0.3.1"

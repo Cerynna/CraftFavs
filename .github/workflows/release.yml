@@ -1,0 +1,125 @@
+# Publication d'une version : pousser un tag vX.Y.Z (la version du .toc).
+#   - banc d'essai hors jeu (tools/run.js) : la publication s'arrete s'il echoue
+#   - zip de l'addon (dossier CraftFavs seulement)
+#   - release GitHub avec le zip et les nouveautes (section du CHANGELOG.md)
+#   - envoi sur Wago si le .toc a un ## X-Wago-ID et que le secret
+#     WAGO_API_TOKEN existe (sinon l'etape est sautee avec un avertissement)
+# Un tag -beta ou -alpha (v0.2.0-beta1) part en pre-version (GitHub) et en
+# beta ou alpha (Wago).
+# Relancer le workflow sur un tag deja publie remplace le zip de la release
+# GitHub ; Wago refuse un numero de version deja envoye.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag deja pousse a republier (ex. v0.1.2)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.inputs.tag || github.ref }}
+
+      - name: Version, projet Wago, version du jeu
+        run: |
+          field() { sed -n "s/^## $1: *//p" CraftFavs/CraftFavs.toc | tr -d '\r' | head -n 1; }
+          version="${TAG#v}"
+          toc="$(field Version)"
+          base="${version%%-*}"
+          if [ "$base" != "$toc" ]; then
+            echo "::error::le tag $TAG ne correspond pas a la version du .toc ($toc)"
+            exit 1
+          fi
+          iface="$(field Interface)"
+          patch="$((iface / 10000)).$((iface / 100 % 100)).$((iface % 100))"
+          case "$version" in
+            *-alpha*) stability=alpha ;;
+            *-beta*) stability=beta ;;
+            *) stability=stable ;;
+          esac
+          {
+            echo "VERSION=$version"
+            echo "WAGO_ID=$(field X-Wago-ID)"
+            echo "GAME_PATCH=$patch"
+            echo "STABILITY=$stability"
+            echo "ZIP=CraftFavs-$version.zip"
+          } >> "$GITHUB_ENV"
+          echo "CraftFavs $version ($stability), jeu $patch (Interface $iface)"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: tools/package-lock.json
+
+      - name: Banc d'essai
+        run: |
+          npm ci --prefix tools
+          node tools/run.js
+
+      - name: Zip de l'addon
+        run: |
+          git archive --format=zip -o "$ZIP" HEAD CraftFavs
+          unzip -l "$ZIP"
+
+      - name: Nouveautes de la version
+        run: |
+          awk -v v="$VERSION" '
+            /^## / { if (on) exit; on = ($2 == v) ; next }
+            on { print }
+          ' CHANGELOG.md > notes.md
+          if [ ! -s notes.md ]; then
+            echo "::error::pas de section « ## $VERSION » dans CHANGELOG.md"
+            exit 1
+          fi
+          cat notes.md
+
+      - name: Release GitHub
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""
+          [ "$STABILITY" = stable ] || pre="--prerelease"
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "$ZIP" --title "CraftFavs $VERSION" --notes-file notes.md $pre
+          fi
+
+      - name: Envoi sur Wago
+        env:
+          WAGO_API_TOKEN: ${{ secrets.WAGO_API_TOKEN }}
+        run: |
+          if [ -z "$WAGO_ID" ]; then
+            echo "::warning::pas de « ## X-Wago-ID » dans CraftFavs.toc : rien n'est envoye sur Wago"
+            exit 0
+          fi
+          if [ -z "$WAGO_API_TOKEN" ]; then
+            echo "::warning::secret WAGO_API_TOKEN absent : rien n'est envoye sur Wago"
+            exit 0
+          fi
+          jq -n --arg label "$VERSION" --arg stability "$STABILITY" --arg patch "$GAME_PATCH" \
+            --rawfile changelog notes.md \
+            '{label: $label, stability: $stability, changelog: $changelog, supported_forever_patches: [$patch]}' > metadata.json
+          code=$(curl -sS --retry 3 --retry-delay 10 -o wago.json -w '%{http_code}' \
+            -H "authorization: Bearer $WAGO_API_TOKEN" -H "accept: application/json" \
+            -F "metadata=<metadata.json" -F "file=@$ZIP" \
+            "https://addons.wago.io/api/projects/$WAGO_ID/version")
+          cat wago.json; echo
+          if [ "$code" != 200 ] && [ "$code" != 201 ]; then
+            echo "::error::Wago a repondu $code"
+            exit 1
+          fi
