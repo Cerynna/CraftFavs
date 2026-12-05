@@ -50,12 +50,12 @@ check(win.page:GetText():find("^Message 1/%d$"), "pagination : " .. tostring(win
 check(win.prev:IsShown() and not win.prev:IsEnabled(), "precedent grise sur le message 1")
 check(win.next:IsEnabled(), "suivant actif")
 local first = win.edit:GetText()
-check(first:find("^# Favoris de Élandre"), "message 1 affiche")
+check(first:find("^## :hiking_boot: Travail du cuir `300/300`\n"), "message 1 affiche")
 check(win.count:GetText():find("^%d+ / 2000 caractères$"), "compteur : " .. tostring(win.count:GetText()))
 
 win.next:Click()
 local second = win.edit:GetText()
-check(second ~= first and second:find("^## Travail du cuir %(suite%)"), "message 2 affiche")
+check(second ~= first and second:find("^## :hiking_boot: Travail du cuir %*%(suite%)%*\n"), "message 2 affiche")
 check(win.prev:IsEnabled(), "precedent actif sur le message 2")
 win.prev:Click()
 eq(win.edit:GetText(), first, "retour au message 1")
@@ -80,13 +80,13 @@ win.drop.list.rows[2]:Click()
 check(not win.drop.list:IsShown(), "liste refermee")
 eq(CraftFavsDB.opts.prof, 197, "metier choisi garde")
 eq(win.drop.text:GetText(), "Couture (1)", "libelle de la liste")
-eq(win.edit:GetText(), "# Favoris de Élandre\n## Couture (150/300)\n**Chemise en lin**\n- 2 × Étoffe de lin",
+eq(win.edit:GetText(), "## :thread: Couture `150/300`\n:white_circle: **Chemise en lin**\n> **2** Étoffe de lin",
     "texte de Couture")
 check(not win.prev:IsShown() and not win.next:IsShown(), "pas de pagination pour un message")
 
 win.total:Click()
 eq(CraftFavsDB.opts.total, true, "case total")
-check(win.edit:GetText():find("\n\n## Total des composants\n%- 2 × Étoffe de lin$"), "total affiche")
+check(win.edit:GetText():find("\n## :shopping_cart: Total des composants\n> %*%*2%*%* Étoffe de lin$"), "total affiche")
 win.total:Click()
 eq(CraftFavsDB.opts.total, false, "case total decochee")
 

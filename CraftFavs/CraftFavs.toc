@@ -13,7 +13,7 @@
 ## Notes-koKR: 즐겨찾기 제조법과 재료를 디스코드 메시지로 만듭니다.
 ## IconTexture: Interface\Icons\INV_Misc_Note_01
 ## Author: ceryn
-## Version: 0.1.0
+## Version: 0.1.1
 ## SavedVariables: CraftFavsDB
 
 Locales.lua

@@ -4,15 +4,28 @@
     Releve : a l ouverture d un metier a soi (pas un lien, ni la guilde, ni
     un PNJ), on lit les recettes du metier (C_TradeSkillUI.GetAllRecipeIDs,
     sinon GetFilteredRecipeIDs) et on garde celles dont GetRecipeInfo dit
-    favorite = true, avec leurs composants ordinaires (GetRecipeSchematic).
-    On relit quand le jeu signale un favori change, une recette apprise ou
-    un autre metier ouvert. Sauvegarde par personnage et par metier : la
-    liste reste disponible fenetre fermee (/favs).
+    favorite = true, avec leurs composants ordinaires et l objet fabrique
+    (GetRecipeSchematic). On relit quand le jeu signale un favori change,
+    une recette apprise ou un autre metier ouvert. Sauvegarde par personnage
+    et par metier : la liste reste disponible fenetre fermee (/favs).
 
     Texte Discord : ns.Build(personnage, options) rend une liste de messages
     d au plus options.limit caracteres (2000 par defaut, la limite d un
-    message Discord). Un message coupe en cours de metier reprend son titre
-    avec "(suite)" ; un titre n est jamais laisse seul en fin de message.
+    message Discord). Mise en forme :
+        ## :hiking_boot: Travail du cuir `300/300`
+        :purple_circle: **Heaume en ecailles de dragon noir**
+        > **20** Cuir robuste · **40** Ecaille de dragon noir · ...
+    - un emoji par metier, choisi par la ligne de competence (pas par le nom
+      localise) ; une pastille de la couleur de qualite de l objet fabrique,
+      un cadenas pour une recette pas encore apprise ;
+    - les composants sur une ligne de citation : une barre par recette, sans
+      ligne vide (une ligne sans ">" ferme la citation) ;
+    - emojis en codes Discord (:nom:) : la police de WoW ne les affiche pas,
+      Discord les convertit a l envoi. Codes verifies dans la table d emojis
+      de Discord (paquet discord-emoji 2.5.3) ;
+    - une recette (2 lignes) n est jamais coupee ; un message coupe en cours
+      de metier reprend son titre avec "(suite)" ; un titre n est jamais
+      laisse seul en fin de message.
 
     Regles de ce client : aucun crochet ni champ ecrit chez Blizzard ; toute
     valeur lue passe par pcall / issecretvalue.
@@ -71,6 +84,7 @@ local function InitDB()
     db.v = 1
     if type(db.chars) ~= "table" then db.chars = {} end
     if type(db.opts) ~= "table" then db.opts = {} end
+    if type(db.quality) ~= "table" then db.quality = {} end
     -- noms d objets : refaits si la langue du jeu change
     local loc = GetLocale and GetLocale() or "enUS"
     if type(db.items) ~= "table" or db.itemsLocale ~= loc then db.items = {} end
@@ -136,10 +150,18 @@ end
 ns.Before = before
 
 ---------------------------------------------------------------------------
--- Noms d objets
+-- Objets : noms et qualite
 ---------------------------------------------------------------------------
 
-local pending = {}
+-- objets demandes au serveur cette session : une seule demande par objet
+-- (un objet qui ne vient jamais ne relance pas de boucle demande/reponse)
+local asked = {}
+
+local function Request(id)
+    if asked[id] then return end
+    asked[id] = true
+    if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+end
 
 -- nom d un objet (cache du compte), ou nil en attendant le serveur
 function ns.ItemName(id)
@@ -156,12 +178,78 @@ function ns.ItemName(id)
     end
     if n then
         db.items[id] = n
-        pending[id] = nil
         return n
     end
-    if not pending[id] then
-        pending[id] = true
-        if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+    Request(id)
+end
+
+-- qualite d un objet (0 mediocre ... 5 legendaire), ou nil en attendant
+function ns.ItemQuality(id)
+    if not db or not id then return nil end
+    local q = db.quality[id]
+    if q then return q end
+    if C_Item and C_Item.GetItemQualityByID then
+        local ok, v = pcall(C_Item.GetItemQualityByID, id)
+        q = ok and num(v) or nil
+    end
+    if not q and GetItemInfo then
+        local ok, _, _, v = pcall(GetItemInfo, id)
+        q = ok and num(v) or nil
+    end
+    if q and q >= 0 then
+        db.quality[id] = q
+        return q
+    end
+    Request(id)
+end
+
+---------------------------------------------------------------------------
+-- Metiers : ligne de competence et emoji
+---------------------------------------------------------------------------
+
+-- emoji de chaque ligne de competence (codes Discord verifies)
+local PROF_EMOJI = {
+    [164] = ":hammer:",       -- forge
+    [165] = ":hiking_boot:",  -- travail du cuir
+    [197] = ":thread:",       -- couture
+    [202] = ":gear:",         -- ingenierie
+    [171] = ":alembic:",      -- alchimie
+    [333] = ":sparkles:",     -- enchantement
+    [185] = ":cooking:",      -- cuisine
+    [129] = ":adhesive_bandage:", -- secourisme
+    [186] = ":pick:",         -- minage (fonte)
+    [182] = ":herb:",         -- herboristerie
+    [393] = ":knife:",        -- depecage
+    [356] = ":fishing_pole_and_fish:", -- peche
+    [755] = ":gem:",          -- joaillerie
+    [773] = ":scroll:",       -- calligraphie
+    [40]  = ":test_tube:",    -- poisons
+}
+local PROF_FALLBACK = ":tools:"
+ns.PROF_EMOJI = PROF_EMOJI
+
+-- pastille de la recette : qualite de l objet fabrique (5 et plus : orange)
+local QUALITY_EMOJI = { [0] = ":black_circle:", [1] = ":white_circle:", [2] = ":green_circle:",
+                        [3] = ":blue_circle:", [4] = ":purple_circle:", [5] = ":orange_circle:" }
+local NO_ITEM_EMOJI = ":yellow_circle:"     -- enchantement pose, pas d objet
+local UNKNOWN_EMOJI = ":radio_button:"      -- qualite pas encore connue
+local LOCK_EMOJI = ":lock:"                 -- pas encore apprise
+local TOTAL_EMOJI = ":shopping_cart:"
+
+-- ligne de competence d un metier : l identifiant s il est connu, sinon le
+-- metier du meme nom dans le livre (GetProfessions, 7e valeur de
+-- GetProfessionInfo)
+function ns.SkillLine(id, name)
+    if id and PROF_EMOJI[id] then return id end
+    if not name or type(GetProfessions) ~= "function" or type(GetProfessionInfo) ~= "function" then return nil end
+    local res = { pcall(GetProfessions) }
+    if not res[1] then return nil end
+    for i = 2, 8 do
+        local idx = num(res[i])
+        if idx then
+            local ok, pname, _, _, _, _, _, line = pcall(GetProfessionInfo, idx)
+            if ok and str(pname) == name then return num(line) end
+        end
     end
 end
 
@@ -200,7 +288,9 @@ local function BasicSlot(s)
     return plain(s.required) ~= false
 end
 
--- { id, name, learned, qmin, qmax, unread, reagents = { { item, n } } }
+-- { id, name, learned, qmin, qmax, out (objet fabrique), q (sa qualite),
+--   noItem (pas d objet : enchantement pose), unread,
+--   reagents = { { item, n } } }
 local function ReadRecipe(id, info)
     local r = { id = id, reagents = {} }
     r.name = str(info.name)
@@ -212,6 +302,13 @@ local function ReadRecipe(id, info)
     end
     r.name = r.name or str(sch.name)
     r.qmin, r.qmax = num(sch.quantityMin), num(sch.quantityMax)
+    local out = sch.outputItemID
+    if out == nil then
+        r.noItem = true
+    else
+        r.out = num(out)
+        r.q = r.out and ns.ItemQuality(r.out)
+    end
     local slots = sch.reagentSlotSchematics
     if issecret(slots) or type(slots) ~= "table" then
         r.unread = true
@@ -268,7 +365,8 @@ local function Scan()
         return a.id < b.id
     end)
     local c = ns.Char()
-    c.profs[profID] = { name = profName, rank = rank, max = max, favs = favs, at = time() }
+    c.profs[profID] = { name = profName, rank = rank, max = max, favs = favs, at = time(),
+                        line = ns.SkillLine(profID, profName) }
     dirty, lastProf = false, profID
     if ns.Changed then ns.Changed() end
 end
@@ -285,9 +383,13 @@ end
 -- Texte Discord
 ---------------------------------------------------------------------------
 
--- caracteres de mise en forme de Discord echappes dans les noms
+-- nom propre pour Discord : codes de WoW retires (|c |r |H), aucun "|",
+-- aucun caractere de controle, mise en forme de Discord echappee
 local function esc(s)
-    return (string.gsub(s, "([\\%*_~`|])", "\\%1"))
+    s = tostring(s or "?")
+    s = s:gsub("|H.-|h(.-)|h", "%1"):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|", "")
+    s = s:gsub("%c", " ")
+    return (s:gsub("([\\%*_~`])", "\\%1"))
 end
 
 -- metiers d un personnage, tries par nom : { { key, p } }
@@ -306,26 +408,59 @@ function ns.SortedProfs(c)
     return list
 end
 
-local function reagentLine(n, item)
-    local name = ns.ItemName(item) or ("item:" .. item)
-    return ("- %d × %s"):format(n, esc(name))
+-- emoji d un metier enregistre (ligne relue si l ancien releve ne l a pas)
+function ns.ProfEmoji(key, p)
+    if not p.line then p.line = ns.SkillLine(key, p.name) end
+    return PROF_EMOJI[p.line or key] or PROF_EMOJI[key] or PROF_FALLBACK
 end
 
--- separateur avant un bloc selon le bloc d avant
-local function sep(kind, prev)
-    if not prev then return "" end
-    if kind == "recipe" and prev == "recipe" then return "\n\n" end
-    if kind == "head" and prev ~= "title" then return "\n\n" end
-    return "\n"
+local function itemText(n, item)
+    local name = ns.ItemName(item)
+    return ("**%d** %s"):format(n, name and esc(name) or ("*item:" .. item .. "*"))
 end
 
--- blocs -> messages d au plus limit caracteres
+-- pastille de la recette
+local function dot(r)
+    if r.learned == false then return LOCK_EMOJI end
+    if r.noItem then return NO_ITEM_EMOJI end
+    if r.out then
+        if not r.q then r.q = ns.ItemQuality(r.out) end
+        if r.q then return QUALITY_EMOJI[math.min(r.q, 5)] or UNKNOWN_EMOJI end
+    end
+    return UNKNOWN_EMOJI
+end
+
+-- recette : nom (pastille, rendement, apprise ?) puis ligne de composants
+local function recipeText(r)
+    local t = dot(r) .. " **" .. esc(r.name) .. "**"
+    local qmin = r.qmin or 1
+    local qmax = math.max(r.qmax or qmin, qmin)
+    if qmax > qmin then
+        t = t .. (" ×%d-%d"):format(qmin, qmax)
+    elseif qmax > 1 then
+        t = t .. (" ×%d"):format(qmax)
+    end
+    if r.learned == false then t = t .. " · *" .. L.UNLEARNED .. "*" end
+    local parts = {}
+    for _, g in ipairs(r.reagents or {}) do parts[#parts + 1] = itemText(g.n, g.item) end
+    local line
+    if #parts > 0 then
+        line = "> " .. table.concat(parts, " · ")
+        if r.unread then line = line .. " · *" .. L.INCOMPLETE .. "*" end
+    else
+        line = "> *" .. (r.unread and L.INCOMPLETE or L.NO_REAGENTS) .. "*"
+    end
+    return t .. "\n" .. line
+end
+
+-- blocs -> messages d au plus limit caracteres. Un bloc n est jamais coupe ;
+-- les titres ("head") en fin de message passent au message suivant ; un
+-- message qui reprend un metier commence par le titre de suite (b.cont).
 local function Split(blocks, limit)
     local msgs, cur, len = {}, {}, 0
     local function add(kind, text)
-        local s = sep(kind, cur[#cur] and cur[#cur].kind) .. text
-        cur[#cur + 1] = { kind = kind, text = text, s = s }
-        len = len + ns.ULen(s)
+        cur[#cur + 1] = { kind = kind, text = text }
+        len = len + ns.ULen(text) + (#cur > 1 and 1 or 0)
     end
     local function restart(entries)
         cur, len = {}, 0
@@ -333,16 +468,13 @@ local function Split(blocks, limit)
     end
     local function flush()
         local parts = {}
-        for i, e in ipairs(cur) do parts[i] = e.s end
-        msgs[#msgs + 1] = table.concat(parts)
+        for i, e in ipairs(cur) do parts[i] = e.text end
+        msgs[#msgs + 1] = table.concat(parts, "\n")
     end
     for _, b in ipairs(blocks) do
-        local last = cur[#cur]
-        local need = ns.ULen(sep(b.kind, last and last.kind) .. b.text)
-        if last and len + need > limit then
-            -- titres en fin de message : ils passent au message suivant
+        if #cur > 0 and len + 1 + ns.ULen(b.text) > limit then
             local carry = {}
-            while #cur > 0 and (cur[#cur].kind == "head" or cur[#cur].kind == "title") do
+            while #cur > 0 and cur[#cur].kind == "head" do
                 table.insert(carry, 1, table.remove(cur))
             end
             if #cur == 0 then
@@ -364,6 +496,9 @@ local function Split(blocks, limit)
     return msgs
 end
 
+-- longueur visee d une ligne du total (Discord la replie de toute facon)
+local TOTAL_LINE = 300
+
 -- messages Discord pour un personnage. opts : prof ("all" ou cle de metier),
 -- total (somme des composants), limit (caracteres par message)
 function ns.Build(c, opts)
@@ -378,37 +513,25 @@ function ns.Build(c, opts)
     end
     if #profs == 0 then return {} end
 
-    blocks[#blocks + 1] = { kind = "title", text = "# " .. L.HEADER:format(esc(c.name or "?")) }
     for _, e in ipairs(profs) do
         local p = e.p
-        local name = esc(p.name or "?")
-        local head = "## " .. name
-        if p.rank and p.max and p.max > 0 then head = head .. (" (%d/%d)"):format(p.rank, p.max) end
-        local cont = ("## %s (%s)"):format(name, L.CONTINUED)
+        local title = "## " .. ns.ProfEmoji(e.key, p) .. " " .. esc(p.name)
+        local head = title
+        if p.rank and p.max and p.max > 0 then head = head .. (" `%d/%d`"):format(p.rank, p.max) end
+        local cont = title .. " *(" .. L.CONTINUED .. ")*"
         blocks[#blocks + 1] = { kind = "head", text = head }
         for _, r in ipairs(p.favs) do
-            local t = "**" .. esc(r.name or "?") .. "**"
-            local qmin, qmax = r.qmin or 1, r.qmax or r.qmin or 1
-            if qmax > qmin then
-                t = t .. (" (×%d-%d)"):format(qmin, qmax)
-            elseif qmin > 1 then
-                t = t .. (" (×%d)"):format(qmin)
-            end
-            if r.learned == false then t = t .. " *(" .. L.UNLEARNED .. ")*" end
-            if r.unread then t = t .. " *(" .. L.INCOMPLETE .. ")*" end
-            local lines = { t }
+            blocks[#blocks + 1] = { kind = "recipe", text = recipeText(r), cont = cont }
             for _, g in ipairs(r.reagents or {}) do
-                lines[#lines + 1] = reagentLine(g.n, g.item)
                 totals[g.item] = (totals[g.item] or 0) + g.n
             end
-            if #lines == 1 then lines[2] = "- *" .. L.NO_REAGENTS .. "*" end
-            blocks[#blocks + 1] = { kind = "recipe", text = table.concat(lines, "\n"), cont = cont }
         end
     end
 
     if opts.total and next(totals) then
-        local cont = ("## %s (%s)"):format(L.TOTAL, L.CONTINUED)
-        blocks[#blocks + 1] = { kind = "head", text = "## " .. L.TOTAL }
+        local title = "## " .. TOTAL_EMOJI .. " " .. L.TOTAL
+        local cont = title .. " *(" .. L.CONTINUED .. ")*"
+        blocks[#blocks + 1] = { kind = "head", text = title }
         local items = {}
         for item in pairs(totals) do items[#items + 1] = item end
         table.sort(items, function(a, b)
@@ -416,9 +539,17 @@ function ns.Build(c, opts)
             if x ~= y then return before(x, y) end
             return a < b
         end)
+        -- lignes de citation consecutives : une seule barre
+        local line
         for _, item in ipairs(items) do
-            blocks[#blocks + 1] = { kind = "line", text = reagentLine(totals[item], item), cont = cont }
+            local part = itemText(totals[item], item)
+            if line and ns.ULen(line) + 3 + ns.ULen(part) > TOTAL_LINE then
+                blocks[#blocks + 1] = { kind = "total", text = line, cont = cont }
+                line = nil
+            end
+            line = line and (line .. " · " .. part) or ("> " .. part)
         end
+        blocks[#blocks + 1] = { kind = "total", text = line, cont = cont }
     end
 
     return Split(blocks, opts.limit or 2000)
@@ -431,7 +562,7 @@ end
 local ev = CreateFrame("Frame")
 local refreshQueued
 
--- noms d objets recus : la fenetre se refait (une fois pour la salve)
+-- objets recus : la fenetre se refait (une fois pour la salve)
 local function QueueRefresh()
     if refreshQueued then return end
     refreshQueued = true
@@ -461,7 +592,11 @@ ev:SetScript("OnEvent", function(_, event, a1)
     elseif event == "TRADE_SKILL_FAVORITES_CHANGED" then
         ns.QueueScan(0.1)
     elseif event == "GET_ITEM_INFO_RECEIVED" then
-        if a1 and pending[a1] and ns.ItemName(a1) then QueueRefresh() end
+        if a1 and asked[a1] then
+            ns.ItemName(a1)
+            ns.ItemQuality(a1)
+            QueueRefresh()
+        end
     end
 end)
 

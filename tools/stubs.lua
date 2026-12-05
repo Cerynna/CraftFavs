@@ -240,14 +240,30 @@ Enum = { CraftingReagentType = { Modifying = 0, Basic = 1, Finishing = 2, Automa
 C_Texture = { GetAtlasInfo = function() return nil end }
 
 -- objets : ITEMS = nom connu ; UNCACHED = pas encore recu du serveur
-ITEMS, UNCACHED, REQUESTED = {}, {}, {}
+-- QUALITY = qualite connue (1 commun par defaut) ; REQUESTED = nombre de demandes
+ITEMS, UNCACHED, REQUESTED, QUALITY = {}, {}, {}, {}
 C_Item = {
     GetItemNameByID = function(id)
         if UNCACHED[id] then return nil end
         return ITEMS[id]
     end,
-    RequestLoadItemDataByID = function(id) REQUESTED[id] = true end,
+    GetItemQualityByID = function(id)
+        if UNCACHED[id] then return nil end
+        return QUALITY[id] or 1
+    end,
+    RequestLoadItemDataByID = function(id) REQUESTED[id] = (REQUESTED[id] or 0) + 1 end,
 }
+
+-- livre des metiers : FAKE.book = { { name, line } }
+function GetProfessions()
+    local b = FAKE.book or {}
+    return b[1] and 1 or nil, b[2] and 2 or nil, nil, b[3] and 3 or nil
+end
+function GetProfessionInfo(i)
+    local p = (FAKE.book or {})[i == 3 and 3 or i]
+    if not p then return nil end
+    return p.name, 134400, 1, 300, 10, 0, p.line
+end
 
 ---------------------------------------------------------------- metiers
 -- FAKE.prof = { id, name, rank, max } ; FAKE.recipes = liste
@@ -300,7 +316,9 @@ C_TradeSkillUI = {
                 end
             end
         end
-        return { recipeID = id, name = r.schName or r.name, quantityMin = r.qmin or 1,
+        local out = nil
+        if not r.noItem then out = r.out or (r.id + 50000) end
+        return { recipeID = id, name = r.schName or r.name, quantityMin = r.qmin or 1, outputItemID = out,
                  quantityMax = r.qmax or r.qmin or 1, reagentSlotSchematics = slots, isRecraft = false }
     end,
 }
