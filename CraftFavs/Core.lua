@@ -13,11 +13,10 @@
     d au plus options.limit caracteres (2000 par defaut, la limite d un
     message Discord). Mise en forme :
         ## :hiking_boot: Travail du cuir `300/300`
-        :purple_circle: **Heaume en ecailles de dragon noir**
+        **Heaume en ecailles de dragon noir**
         > **20** Cuir robuste · **40** Ecaille de dragon noir · ...
     - un emoji par metier, choisi par la ligne de competence (pas par le nom
-      localise) ; une pastille de la couleur de qualite de l objet fabrique,
-      un cadenas pour une recette pas encore apprise ;
+      localise) ; aucun emoji devant les recettes (choix de l utilisateur) ;
     - les composants sur une ligne de citation : une barre par recette, sans
       ligne vide (une ligne sans ">" ferme la citation) ;
     - emojis en codes Discord (:nom:) : la police de WoW ne les affiche pas,
@@ -84,7 +83,7 @@ local function InitDB()
     db.v = 1
     if type(db.chars) ~= "table" then db.chars = {} end
     if type(db.opts) ~= "table" then db.opts = {} end
-    if type(db.quality) ~= "table" then db.quality = {} end
+    db.quality = nil    -- 0.1.1 : qualites des pastilles, plus utilisees
     -- noms d objets : refaits si la langue du jeu change
     local loc = GetLocale and GetLocale() or "enUS"
     if type(db.items) ~= "table" or db.itemsLocale ~= loc then db.items = {} end
@@ -183,26 +182,6 @@ function ns.ItemName(id)
     Request(id)
 end
 
--- qualite d un objet (0 mediocre ... 5 legendaire), ou nil en attendant
-function ns.ItemQuality(id)
-    if not db or not id then return nil end
-    local q = db.quality[id]
-    if q then return q end
-    if C_Item and C_Item.GetItemQualityByID then
-        local ok, v = pcall(C_Item.GetItemQualityByID, id)
-        q = ok and num(v) or nil
-    end
-    if not q and GetItemInfo then
-        local ok, _, _, v = pcall(GetItemInfo, id)
-        q = ok and num(v) or nil
-    end
-    if q and q >= 0 then
-        db.quality[id] = q
-        return q
-    end
-    Request(id)
-end
-
 ---------------------------------------------------------------------------
 -- Metiers : ligne de competence et emoji
 ---------------------------------------------------------------------------
@@ -228,12 +207,6 @@ local PROF_EMOJI = {
 local PROF_FALLBACK = ":tools:"
 ns.PROF_EMOJI = PROF_EMOJI
 
--- pastille de la recette : qualite de l objet fabrique (5 et plus : orange)
-local QUALITY_EMOJI = { [0] = ":black_circle:", [1] = ":white_circle:", [2] = ":green_circle:",
-                        [3] = ":blue_circle:", [4] = ":purple_circle:", [5] = ":orange_circle:" }
-local NO_ITEM_EMOJI = ":yellow_circle:"     -- enchantement pose, pas d objet
-local UNKNOWN_EMOJI = ":radio_button:"      -- qualite pas encore connue
-local LOCK_EMOJI = ":lock:"                 -- pas encore apprise
 local TOTAL_EMOJI = ":shopping_cart:"
 
 -- ligne de competence d un metier : l identifiant s il est connu, sinon le
@@ -288,8 +261,7 @@ local function BasicSlot(s)
     return plain(s.required) ~= false
 end
 
--- { id, name, learned, qmin, qmax, out (objet fabrique), q (sa qualite),
---   noItem (pas d objet : enchantement pose), unread,
+-- { id, name, learned, qmin, qmax, out (objet fabrique), unread,
 --   reagents = { { item, n } } }
 local function ReadRecipe(id, info)
     local r = { id = id, reagents = {} }
@@ -302,13 +274,7 @@ local function ReadRecipe(id, info)
     end
     r.name = r.name or str(sch.name)
     r.qmin, r.qmax = num(sch.quantityMin), num(sch.quantityMax)
-    local out = sch.outputItemID
-    if out == nil then
-        r.noItem = true
-    else
-        r.out = num(out)
-        r.q = r.out and ns.ItemQuality(r.out)
-    end
+    r.out = num(sch.outputItemID)
     local slots = sch.reagentSlotSchematics
     if issecret(slots) or type(slots) ~= "table" then
         r.unread = true
@@ -419,20 +385,9 @@ local function itemText(n, item)
     return ("**%d** %s"):format(n, name and esc(name) or ("*item:" .. item .. "*"))
 end
 
--- pastille de la recette
-local function dot(r)
-    if r.learned == false then return LOCK_EMOJI end
-    if r.noItem then return NO_ITEM_EMOJI end
-    if r.out then
-        if not r.q then r.q = ns.ItemQuality(r.out) end
-        if r.q then return QUALITY_EMOJI[math.min(r.q, 5)] or UNKNOWN_EMOJI end
-    end
-    return UNKNOWN_EMOJI
-end
-
--- recette : nom (pastille, rendement, apprise ?) puis ligne de composants
+-- recette : nom (rendement, apprise ?) puis ligne de composants
 local function recipeText(r)
-    local t = dot(r) .. " **" .. esc(r.name) .. "**"
+    local t = "**" .. esc(r.name) .. "**"
     local qmin = r.qmin or 1
     local qmax = math.max(r.qmax or qmin, qmin)
     if qmax > qmin then
@@ -594,7 +549,6 @@ ev:SetScript("OnEvent", function(_, event, a1)
     elseif event == "GET_ITEM_INFO_RECEIVED" then
         if a1 and asked[a1] then
             ns.ItemName(a1)
-            ns.ItemQuality(a1)
             QueueRefresh()
         end
     end

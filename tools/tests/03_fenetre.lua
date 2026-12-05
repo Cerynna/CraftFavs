@@ -80,7 +80,7 @@ win.drop.list.rows[2]:Click()
 check(not win.drop.list:IsShown(), "liste refermee")
 eq(CraftFavsDB.opts.prof, 197, "metier choisi garde")
 eq(win.drop.text:GetText(), "Couture (1)", "libelle de la liste")
-eq(win.edit:GetText(), "## :thread: Couture `150/300`\n:white_circle: **Chemise en lin**\n> **2** Étoffe de lin",
+eq(win.edit:GetText(), "## :thread: Couture `150/300`\n**Chemise en lin**\n> **2** Étoffe de lin",
     "texte de Couture")
 check(not win.prev:IsShown() and not win.next:IsShown(), "pas de pagination pour un message")
 

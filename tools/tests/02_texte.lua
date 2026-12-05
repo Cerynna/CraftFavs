@@ -13,7 +13,6 @@ local function open(prof, recipes)
     RunTimers()
 end
 
-QUALITY[51007] = 4
 open({ id = 165, name = "Travail du cuir", rank = 300, max = 300 }, {
     { id = 1001, name = "Râtelier de tannage", favorite = true, reagents = { { 2319, 5 }, { 2321, 3 }, { 4305, 2 } } },
     { id = 1003, name = "Peau robuste traitée", favorite = true, qmin = 2, reagents = { { 4232, 1 } } },
@@ -30,15 +29,15 @@ local msgs = ns.Build(c, { prof = 165, total = false, limit = 2000 })
 eq(#msgs, 1, "un seul message")
 local leather = table.concat({
     "## :hiking_boot: Travail du cuir `300/300`",
-    ":lock: **Cape de givre** · *pas encore apprise*",
+    "**Cape de givre** · *pas encore apprise*",
     "> **2** Cuir épais",
-    ":purple_circle: **Ceinture** ×1-3",
+    "**Ceinture** ×1-3",
     "> **2** Cuir moyen",
-    ":yellow_circle: **Écharpe**",
+    "**Écharpe**",
     "> *aucun composant*",
-    ":white_circle: **Peau robuste traitée** ×2",
+    "**Peau robuste traitée** ×2",
     "> **1** Peau robuste",
-    ":white_circle: **Râtelier de tannage**",
+    "**Râtelier de tannage**",
     "> **5** Cuir moyen · **3** Bobine de fil raffiné · **2** Bois simple",
 }, "\n")
 eq(msgs[1], leather, "texte d un metier")
@@ -50,7 +49,7 @@ msgs = ns.Build(c, { prof = "all", total = true, limit = 2000 })
 eq(#msgs, 1, "tous : un message")
 eq(msgs[1], table.concat({
     "## :thread: Couture `150/300`",
-    ":white_circle: **Chemise en lin**",
+    "**Chemise en lin**",
     "> **2** Étoffe de lin · **1** Fil grossier",
     leather,
     "## :shopping_cart: Total des composants",
@@ -84,44 +83,28 @@ for line, emoji in pairs({ [164] = ":hammer:", [202] = ":gear:", [171] = ":alemb
     eq(ns.PROF_EMOJI[line], emoji, "emoji de la ligne " .. line)
 end
 
--- pastilles de qualite
-QUALITY[60000], QUALITY[60001], QUALITY[60002], QUALITY[60003], QUALITY[60004], QUALITY[60005], QUALITY[60006] =
-    0, 1, 2, 3, 4, 5, 7
-local qr = {}
-for q = 0, 6 do qr[#qr + 1] = { id = 8100 + q, name = "Q" .. q, favorite = true, out = 60000 + q, reagents = { { 2589, 1 } } } end
-open({ id = 171, name = "Alchimie", rank = 1, max = 300 }, qr)
-msgs = ns.Build(ns.Char(), { prof = 171, limit = 2000 })
-local dots = {}
-for d in msgs[1]:gmatch("\n(:[%w_]+:) %*%*Q%d") do dots[#dots + 1] = d end
-eq(table.concat(dots, " "), ":black_circle: :white_circle: :green_circle: :blue_circle: :purple_circle: :orange_circle: :orange_circle:",
-    "pastilles par qualite")
-
--- qualite pas encore connue : pastille d attente, puis la vraie
-UNCACHED[61000] = true
-QUALITY[61000] = 3
-open({ id = 186, name = "Minage", rank = 1, max = 300 }, {
-    { id = 8200, name = "Barre", favorite = true, out = 61000, reagents = { { 2589, 1 } } },
+-- aucun emoji devant les recettes, quel que soit l objet fabrique
+QUALITY[60004] = 4
+open({ id = 171, name = "Alchimie", rank = 1, max = 300 }, {
+    { id = 8100, name = "Flacon épique", favorite = true, out = 60004, reagents = { { 2589, 1 } } },
+    { id = 8101, name = "Sans objet", favorite = true, noItem = true, reagents = { { 2589, 1 } } },
 })
-msgs = ns.Build(ns.Char(), { prof = 186, limit = 2000 })
-check(msgs[1]:find(":radio_button: **Barre**", 1, true), "pastille d attente")
-eq(REQUESTED[61000], 1, "objet fabrique demande une fois")
-ns.Build(ns.Char(), { prof = 186, limit = 2000 })
-eq(REQUESTED[61000], 1, "pas de nouvelle demande")
-UNCACHED[61000] = nil
-FireEvent("GET_ITEM_INFO_RECEIVED", 61000, true)
-RunTimers()
-msgs = ns.Build(ns.Char(), { prof = 186, limit = 2000 })
-check(msgs[1]:find(":blue_circle: **Barre**", 1, true), "vraie pastille apres reception")
+msgs = ns.Build(ns.Char(), { prof = 171, limit = 2000 })
+eq(msgs[1], "## :alembic: Alchimie `1/300`\n**Flacon épique**\n> **1** Étoffe de lin\n**Sans objet**\n> **1** Étoffe de lin",
+    "recettes sans emoji")
+eq(CraftFavsDB.quality, nil, "plus de cache des qualites")
 
--- objet qui ne vient jamais : pas de boucle demande / reponse
+-- composant qui ne vient jamais : une seule demande, pas de boucle
 UNCACHED[62000] = true
 open({ id = 182, name = "Herboristerie", rank = 1, max = 300 }, {
-    { id = 8300, name = "Rien", favorite = true, out = 62000, reagents = { { 2589, 1 } } },
+    { id = 8300, name = "Rien", favorite = true, reagents = { { 62000, 1 } } },
 })
+ns.Build(ns.Char(), { prof = 182, limit = 2000 })
 FireEvent("GET_ITEM_INFO_RECEIVED", 62000, false)
 RunTimers()
 FireEvent("GET_ITEM_INFO_RECEIVED", 62000, false)
 RunTimers()
+ns.Build(ns.Char(), { prof = 182, limit = 2000 })
 eq(REQUESTED[62000], 1, "une seule demande pour un objet introuvable")
 
 -- echappement et codes de WoW dans les noms
@@ -156,8 +139,8 @@ open({ id = 333, name = "Enchantement", rank = 1, max = 300 }, {
     { id = 9002, name = "Illisible", favorite = true, noItem = true, secretSlots = true },
 })
 msgs = ns.Build(ns.Char(), { prof = 333, limit = 2000 })
-check(msgs[1]:find(":yellow_circle: **Illisible**\n> *composants incomplets*", 1, true), "liste illisible")
-check(msgs[1]:find(":yellow_circle: **Partiel**\n> **1** Étoffe de lin · *composants incomplets*", 1, true), "liste partielle")
+check(msgs[1]:find("\n**Illisible**\n> *composants incomplets*", 1, true), "liste illisible")
+check(msgs[1]:find("\n**Partiel**\n> **1** Étoffe de lin · *composants incomplets*", 1, true), "liste partielle")
 
 -- decoupage : 60 recettes longues, 40 composants differents au total
 local many = {}
@@ -179,7 +162,7 @@ for i, m in ipairs(msgs) do
     check(not m:find("\n\n", 1, true) and not m:find("\n$"), "aucune ligne vide, message " .. i)
     check(not m:match("([^\n]*)$"):match("^##"), "pas de titre seul en fin, message " .. i)
     if i == 1 then
-        check(m:find("^## :hammer: Forge `300/300`\n:white_circle: %*%*"), "debut du premier message")
+        check(m:find("^## :hammer: Forge `300/300`\n%*%*Recette"), "debut du premier message")
     else
         check(m:find("^## :hammer: Forge %*%(suite%)%*\n") or m:find("^## :shopping_cart: Total des composants"),
             "titre repris, message " .. i .. " : " .. m:sub(1, 60))
@@ -188,10 +171,10 @@ for i, m in ipairs(msgs) do
     local lines = {}
     for l in (m .. "\n"):gmatch("([^\n]*)\n") do lines[#lines + 1] = l end
     for k, l in ipairs(lines) do
-        if l:find("^:white_circle: ") then
+        if l:find("^%*%*Recette") then
             check(lines[k + 1] and lines[k + 1]:find("^> "), "composants sous la recette, message " .. i)
         end
-        if l:find("^> ") and not (lines[k - 1] or ""):find("^:white_circle: ") then
+        if l:find("^> ") and not (lines[k - 1] or ""):find("^%*%*Recette") then
             totalLines = totalLines + 1
             check((lines[k - 1] or ""):find("^## :shopping_cart:") or (lines[k - 1] or ""):find("^> "),
                 "ligne de citation orpheline, message " .. i)

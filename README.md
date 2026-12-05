@@ -14,12 +14,12 @@ Mise en forme du message :
 
 ```
 ## :hiking_boot: Travail du cuir `300/300`
-:purple_circle: **Heaume en écailles de dragon noir**
+**Heaume en écailles de dragon noir**
 > **20** Cuir robuste · **40** Ecaille de dragon noir · **12** Cuir enchanté
 ```
 
 - Un emoji par métier, choisi d'après la ligne de compétence (donc le même dans toutes les langues).
-- Une pastille de la couleur de qualité de l'objet fabriqué. Un cadenas signale une recette pas encore apprise.
+- Aucun emoji devant les recettes. Une recette pas encore apprise est suivie de « · *pas encore apprise* ».
 - Les emojis sont écrits en codes Discord (`:nom:`), car la police de WoW ne sait pas afficher d'emoji. Discord les convertit à l'envoi.
 
 - **Métier** : tous les métiers relevés, ou un seul.
